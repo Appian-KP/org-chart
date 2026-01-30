@@ -72,6 +72,7 @@ export class OrgChart {
             setActiveNodeCentered: true, // Configure if active node should be centered when expanded and collapsed
             layout: "top",// Configure layout direction , possible values are "top", "left", "right", "bottom"
             compact: true, // Configure if compact mode is enabled , when enabled, nodes are shown in compact positions, instead of horizontal spread
+            noLevelMode: false, // Configure if hidden nodes should be ignored in compact mode calculation. If true, ignores presence of hidden nodes when determining vertical/horizontal layout
             createZoom: d => d3.zoom(),
             onZoomStart: e => { }, // Callback for zoom & panning start
             onZoom: e => { }, // Callback for zoom & panning 
@@ -537,7 +538,7 @@ export class OrgChart {
 
         attrs.initialExpandLevel = depth;
         this.update(attrs.root);
-        
+
         return this;
     }
 
@@ -548,7 +549,7 @@ export class OrgChart {
                 depth = Math.max(child.depth, child.data.livello);
             }
 
-            if (index === children.length-1 && !depth) {
+            if (index === children.length - 1 && !depth) {
                 if (child.children) {
                     depth = this.getDepthFromLevel(child.children, levelToExpand);
                 } else if (child._children) {
@@ -775,7 +776,14 @@ export class OrgChart {
             .some(node => !!node.data.isHiddenNode);
 
 
-        const correction = numberOfVisibileNodesAtSecondToLastDepth > 12 && numberOfVisibileNodesAtLastDepth < 10 && !presenceOfHiddenNodesAtSecondToLastDepth ? 1 : 0;
+        let correction;
+        if (attrs.noLevelMode) {
+            // Se noLevelMode è attivo, salta il check per la compact mode
+            correction = 1;
+        } else {
+            correction = numberOfVisibileNodesAtSecondToLastDepth > 12 && numberOfVisibileNodesAtLastDepth < 10 && !presenceOfHiddenNodesAtSecondToLastDepth ? 1 : 0;
+        }
+
         depthForCompactMode = Math.max(1, attrs.maxDepth - 1 - correction);
         // depthForCompactMode = Math.max(1, attrs.maxDepth - 1);
 
@@ -786,6 +794,11 @@ export class OrgChart {
         //     depthForCompactMode = 3;
         // }
 
+        // console.log('nodesAtSecondToLastDepth:', nodesAtSecondToLastDepth.length);
+        // console.log('depthForCompactMode:', depthForCompactMode);
+        if (attrs.noLevelMode) {
+            depthForCompactMode = 2;
+        }
         return depthForCompactMode;
     }
 
@@ -935,9 +948,11 @@ export class OrgChart {
 
     calculateCompactFlexDimensions(root) {
         const attrs = this.getChartState();
+        const useCompact = (n) => n.depth >= attrs.depthForCompactMode
+            || (attrs.noLevelMode && n.data && n.data.livello >= 4);
 
         root.eachBefore(node => {
-            if (node.depth < attrs.depthForCompactMode) {
+            if (!useCompact(node)) {
                 return;
             }
 
@@ -948,7 +963,7 @@ export class OrgChart {
         });
 
         root.eachBefore(node => {
-            if (node.depth < attrs.depthForCompactMode) {
+            if (!useCompact(node)) {
                 return;
             }
 
@@ -960,7 +975,7 @@ export class OrgChart {
                 // if (compactChildren.length < 2) return;
                 if (compactChildren.length < 1) return;
 
-                let columnSize = node.width + attrs.compactMarginPair(node)/2;
+                let columnSize = node.width + attrs.compactMarginPair(node) / 2;
 
                 // const nodesWithSameLevel = this.getNodesByLevel(root.children, node.id.includes('-fake') ? compactChildren[0].data.livello-1 : node.data.livello)
                 //     .filter(node => !node.data.isHiddenNode)
@@ -974,7 +989,7 @@ export class OrgChart {
                     compactChildren.length > 6 &&
                     nodesWithSameLevel <= 3 &&
                     compactChildren[0].depth === attrs.maxDepth &&
-                    node.depth === attrs.depthForCompactMode;
+                    (node.depth === attrs.depthForCompactMode || (attrs.noLevelMode && node.data && node.data.livello >= 7));
 
                 if (showMultipleColumns) {
                     let pushLeft = true;
@@ -1006,11 +1021,11 @@ export class OrgChart {
                         child.row = i;
                     })
                 }
-                
+
                 // const evenMaxColumnDimension = d3.max(compactChildren.filter(d => d.compactEven), attrs.layoutBindings[attrs.layout].compactDimension.sizeColumn);
                 // const oddMaxColumnDimension = d3.max(compactChildren.filter(d => !d.compactEven), attrs.layoutBindings[attrs.layout].compactDimension.sizeColumn);
                 // const columnSize = Math.max(evenMaxColumnDimension, oddMaxColumnDimension) * 2;
-                
+
                 const rowsMapNew = this.groupBy(
                     compactChildren,
                     d => d.row,
@@ -1020,7 +1035,7 @@ export class OrgChart {
                 compactChildren.forEach(node => {
                     node.firstCompactNode = compactChildren[0];
                     if (node.firstCompact) {
-                        if (node.depth < attrs.depthForCompactMode+2) {
+                        if (node.depth < attrs.depthForCompactMode + 2) {
                             node.flexCompactDim = [
                                 columnSize + attrs.compactMarginPair(node) / 4,
                                 rowSize - attrs.compactMarginBetween(node) // useless
@@ -1042,16 +1057,18 @@ export class OrgChart {
 
     calculateCompactFlexPositions(root) {
         const attrs = this.getChartState();
+        const useCompact = (n) => n.depth >= attrs.depthForCompactMode
+            || (attrs.noLevelMode && n.data && n.data.livello >= 4);
 
         root.eachBefore(node => {
-            if (node.depth < attrs.depthForCompactMode) {
+            if (!useCompact(node)) {
                 const rowHeight = Math.max(...this.getNodesByDepth([attrs.root], node.depth).filter(n => !n.data.isHiddenNode).map(n => n.height));
                 if (node.children) {
                     node.children.forEach(child => child.y = node.y + rowHeight + attrs.childrenMargin(node));
                 }
                 return;
             }
-            
+
             if (node.children) {
                 const compactChildren = node.children.filter(d => d.flexCompactDim);
                 const fch = compactChildren[0];
@@ -1065,22 +1082,22 @@ export class OrgChart {
                     .filter(node => node.children || node._children)
                     .length;
 
-                const showMultipleColumns = 
+                const showMultipleColumns =
                     compactChildren.length > 6 &&
                     nodesWithSameLevel <= 3 &&
                     fch.depth === attrs.maxDepth &&
-                    node.depth === attrs.depthForCompactMode;
+                    (node.depth === attrs.depthForCompactMode || (attrs.noLevelMode && node.data && node.data.livello >= 7));
 
                 if (showMultipleColumns) {
                     compactChildren.forEach((child, i, arr) => {
                         if (i % 4 === 0) {
-                            child.x = child.parent.x - child.width*1.5 - attrs.compactMarginPair(child)*0.75;
+                            child.x = child.parent.x - child.width * 1.5 - attrs.compactMarginPair(child) * 0.75;
                         } else {
-                            child.x = fch.x + (child.width + attrs.compactMarginPair(child)/2) * (i % 4);
+                            child.x = fch.x + (child.width + attrs.compactMarginPair(child) / 2) * (i % 4);
                         }
 
-                        if (i === compactChildren.length-1 && i%4 === 0) {
-                            child.x += child.width + attrs.compactMarginPair(child)/2;
+                        if (i === compactChildren.length - 1 && i % 4 === 0) {
+                            child.x += child.width + attrs.compactMarginPair(child) / 2;
                         }
                     })
                 } else {
@@ -1092,7 +1109,7 @@ export class OrgChart {
                         child.x = fch.parent.x;
                     })
                 }
-                
+
                 const centerX = fch.x + fch.flexCompactDim[0] * 0.5;
                 // fch.x = fch.x + fch.flexCompactDim[0] * 0.25 - attrs.compactMarginPair(fch) / 4;
                 const offsetX = node.x - centerX;
@@ -1104,13 +1121,13 @@ export class OrgChart {
                 const cumSum = d3.cumsum(rowsMapNew.map(d => d[1] + attrs.compactMarginBetween(d)));
 
                 const parentRowHeight = Math.max(...this.getNodesByDepth(attrs.root.children, fch.parent.depth).filter(n => !n.data.isHiddenNode).map(n => n.height));
-                fch.y = fch.parent.y + attrs.childrenMargin(node) + (node.depth > attrs.depthForCompactMode ? fch.parent.height : parentRowHeight);
-            
+                fch.y = fch.parent.y + attrs.childrenMargin(node) + (node.depth > attrs.depthForCompactMode || (attrs.noLevelMode && node.data && node.data.livello >= 7) ? fch.parent.height : parentRowHeight);
+
                 compactChildren.forEach((node, i) => {
                     if (node.row) {
                         node.y = fch.y + cumSum[node.row - 1]
                         if (showMultipleColumns) {
-                            node.y += attrs.compactMarginBetween(node)*node.row
+                            node.y += attrs.compactMarginBetween(node) * node.row
                         }
                     } else {
                         node.y = fch.y;
@@ -1118,7 +1135,7 @@ export class OrgChart {
                 });
 
                 // adjust siblings when expanding a deeper level
-                if (node.depth > attrs.depthForCompactMode) {
+                if (node.depth > attrs.depthForCompactMode || (attrs.noLevelMode && node.data && node.data.livello >= 7)) {
                     const nodeIndex = node.parent.children.findIndex(child => child.id === node.id);
 
                     node.parent.children.forEach((sibling, i) => {
@@ -1130,11 +1147,47 @@ export class OrgChart {
             }
         });
 
+        // Secondo passaggio (solo se noLevelMode): controllo sovrapposizione discendenti dei nodi depth-2 e spostamento sotto l'ultimo
+        if (attrs.noLevelMode) {
+            root.each(node => {
+                if (node.depth !== 2) return;
+                const descendants = node.descendants ? node.descendants().filter(d => d !== node) : [];
+                if (!descendants.length) return;
+
+                const visibleDescendants = descendants.filter(d => !d.data.isHiddenNode);
+                let currentBottom = visibleDescendants.length
+                    ? Math.max(...visibleDescendants.map(d => d.y + d.height))
+                    : node.y + node.height;
+                const margin = attrs.childrenMargin(node);
+
+                const movedNodes = new Set();
+                descendants.forEach(descendant => {
+                    if (descendant.data && descendant.data.isHiddenNode) return;
+                    const overlappingOther = descendants.find(other => {
+                        if (other === descendant || (other.data && other.data.isHiddenNode)) return false;
+                        return other.y < descendant.y && other.y + other.height > descendant.y;
+                    });
+                    const hasSiblingAbove = !!overlappingOther;
+                    if (!hasSiblingAbove) return;
+                    // Della coppia (overlappingOther sopra, descendant sotto) spostiamo solo quello che è figlio diretto del nodo depth-2
+                    const directChild = overlappingOther.parent === node ? overlappingOther : (descendant.parent === node ? descendant : null);
+                    if (directChild && !movedNodes.has(directChild)) {
+                        directChild.y = currentBottom + margin;
+                        directChild.y0 = directChild.y;
+                        currentBottom = directChild.y + directChild.height;
+                        movedNodes.add(directChild);
+                    }
+                });
+            });
+        }
+
         // adjust position of compact nodes in case of other nodes displayed on multiple columns (in rows of 4);
         // this generally works pretty well also on nodes rendered before a node with children on multiple columns (in rows of 4)
         // because we are rendering the chart twice (see setTimeout()), so following nodes have been already rendered in the previous render() call
+        const useCompactPos = (n) => n.depth >= attrs.depthForCompactMode
+            || (attrs.noLevelMode && n.data && n.data.livello >= 4);
         root.eachBefore(node => {
-            if (node.depth < attrs.depthForCompactMode || !node.children) {
+            if (!useCompactPos(node) || !node.children) {
                 return;
             }
 
@@ -1151,15 +1204,15 @@ export class OrgChart {
                         const childrenOnSameRow = childrenOnMultipleRows.filter(c => c.row === n.row);
                         if (childrenOnSameRow.length) {
                             let edgeOfPreviousRow = 0;
-                            const childrenOnPreviousRow = childrenOnMultipleRows.filter(c => c.row === n.row-1);
+                            const childrenOnPreviousRow = childrenOnMultipleRows.filter(c => c.row === n.row - 1);
                             if (childrenOnPreviousRow) {
                                 edgeOfPreviousRow = childrenOnPreviousRow
-                                    .map(c => c.y+c.height)
+                                    .map(c => c.y + c.height)
                                     .reduce((stored, current) => current > stored ? current : stored, 0);
                             }
-                            n.y = Math.max(childrenOnSameRow[0].y, edgeOfPreviousRow + attrs.compactMarginBetween(n)/2);
+                            n.y = Math.max(childrenOnSameRow[0].y, edgeOfPreviousRow + attrs.compactMarginBetween(n) / 2);
                         } else {
-                            n.y = Math.max(n.y, compactChildren[i-1].y + compactChildren[i-1].height + attrs.compactMarginBetween(n));
+                            n.y = Math.max(n.y, compactChildren[i - 1].y + compactChildren[i - 1].height + attrs.compactMarginBetween(n));
                         }
                     }
                 });
@@ -1270,31 +1323,31 @@ export class OrgChart {
                             x: attrs.layoutBindings[attrs.layout].linkParentX(d),
                             y: attrs.layoutBindings[attrs.layout].linkY(d) - 75
                         };
-        
+
                         m = {
                             x: attrs.layoutBindings[attrs.layout].linkParentX(d),
                             // y: attrs.layoutBindings[attrs.layout].linkParentY(d)
                             y: d.parent.y + attrs.linkYOffset
                         };
-        
+
                         p = {
                             x: attrs.layoutBindings[attrs.layout].linkX(d),
                             y: attrs.layoutBindings[attrs.layout].linkY(d)
                         };
                     } else {
                         const lateralOffset = d.width;// + attrs.compactMarginPair(d)/8;
-                        const verticalParentOffset = d.parent.height - attrs.compactMarginBetween(d)*1.5;
-        
+                        const verticalParentOffset = d.parent.height - attrs.compactMarginBetween(d) * 1.5;
+
                         n = {
                             x: attrs.layoutBindings[attrs.layout].compactLinkMidX(d, attrs) - lateralOffset,
                             y: attrs.layoutBindings[attrs.layout].compactLinkMidY(d, attrs) - 120
                         };
-        
+
                         p = {
                             x: attrs.layoutBindings[attrs.layout].linkParentX(d),
                             y: attrs.layoutBindings[attrs.layout].linkParentY(d) - verticalParentOffset,
                         };
-        
+
                         m = {
                             x: attrs.layoutBindings[attrs.layout].linkCompactXStart(d),
                             y: attrs.layoutBindings[attrs.layout].linkCompactYStart(d),
@@ -1304,12 +1357,12 @@ export class OrgChart {
                             if (d.depth - attrs.depthForCompactMode !== 2) {
                                 p.x = n.x;
                             } else {
-                                p.x -= d.width*3/4 - attrs.compactMarginPair(d)*7/16;
+                                p.x -= d.width * 3 / 4 - attrs.compactMarginPair(d) * 7 / 16;
                             }
                         }
 
                         if (d.depth - attrs.depthForCompactMode === 2) {
-                            n.x = attrs.layoutBindings[attrs.layout].compactLinkMidX(d, attrs) + attrs.compactMarginPair(d)*1.3;
+                            n.x = attrs.layoutBindings[attrs.layout].compactLinkMidX(d, attrs) + attrs.compactMarginPair(d) * 1.3;
                             m.x += d.width;
                         }
                     }
@@ -1319,12 +1372,12 @@ export class OrgChart {
                         x: attrs.layoutBindings[attrs.layout].linkX(d),
                         y: attrs.layoutBindings[attrs.layout].linkY(d)
                     };
-    
+
                     p = {
                         x: attrs.layoutBindings[attrs.layout].linkParentX(d),
                         y: attrs.layoutBindings[attrs.layout].linkParentY(d) - verticalOffsetForStartingPoint
                     };
-    
+
                     m = {
                         x: attrs.layoutBindings[attrs.layout].linkX(d),
                         y: attrs.layoutBindings[attrs.layout].linkY(d)
@@ -1335,11 +1388,11 @@ export class OrgChart {
                         !d.children.some(child => child.compactEven) &&
                         !d.children.some(child => child.children && child.children.some(c => c.compactEven))
                     ) {
-                        n.x -= d.width*3/4 - attrs.compactMarginPair(d)*7/16;
-                        m.x -= d.width*3/4 - attrs.compactMarginPair(d)*7/16;
-                            
+                        n.x -= d.width * 3 / 4 - attrs.compactMarginPair(d) * 7 / 16;
+                        m.x -= d.width * 3 / 4 - attrs.compactMarginPair(d) * 7 / 16;
+
                         if (d.data.parentId && d.data.parentId.includes('-fake')) {
-                            p.x -= d.width*3/4 - attrs.compactMarginPair(d)*7/16;
+                            p.x -= d.width * 3 / 4 - attrs.compactMarginPair(d) * 7 / 16;
                         }
                     }
                 }
@@ -1390,13 +1443,13 @@ export class OrgChart {
         connUpdate
             .transition()
             .duration(attrs.duration)
-            // .attr('d', (d) => {
-            //     const xs = attrs.layoutBindings[attrs.layout].linkX({ x: d._source.x, y: d._source.y, width: d._source.width, height: d._source.height });
-            //     const ys = attrs.layoutBindings[attrs.layout].linkY({ x: d._source.x, y: d._source.y, width: d._source.width, height: d._source.height });
-            //     const xt = attrs.layoutBindings[attrs.layout].linkJoinX({ x: d._target.x, y: d._target.y, width: d._target.width, height: d._target.height });
-            //     const yt = attrs.layoutBindings[attrs.layout].linkJoinY({ x: d._target.x, y: d._target.y, width: d._target.width, height: d._target.height });
-            //     return attrs.linkGroupArc({ source: { x: xs, y: ys }, target: { x: xt, y: yt } })
-            // })
+        // .attr('d', (d) => {
+        //     const xs = attrs.layoutBindings[attrs.layout].linkX({ x: d._source.x, y: d._source.y, width: d._source.width, height: d._source.height });
+        //     const ys = attrs.layoutBindings[attrs.layout].linkY({ x: d._source.x, y: d._source.y, width: d._source.width, height: d._source.height });
+        //     const xt = attrs.layoutBindings[attrs.layout].linkJoinX({ x: d._target.x, y: d._target.y, width: d._target.width, height: d._target.height });
+        //     const yt = attrs.layoutBindings[attrs.layout].linkJoinY({ x: d._target.x, y: d._target.y, width: d._target.width, height: d._target.height });
+        //     return attrs.linkGroupArc({ source: { x: xs, y: ys }, target: { x: xt, y: yt } })
+        // })
 
         // Allow external modifications
         connUpdate.each(attrs.connectionsUpdate);
@@ -1865,11 +1918,112 @@ export class OrgChart {
             }
         })
 
+        // inserire uno switch che decida se visualizzare la vista per livelli (situazione attuale)
+        // o la vista compatta (dove bisogna togliere gli hidden nodes in modo che venga visualizzato correttamente)
+        let dataToStratify = attrs.data.filter(d => hiddenNodesMap[d.id] !== true);
+
+        if (attrs.noLevelMode) {
+            // Calcola maxDepth del grafico
+            const maxDepth = this.getMaxDepth(attrs.root.children);
+            // console.log('[noLevelMode] maxDepth del grafico:', maxDepth);
+
+            // Helper unificato per decidere se rimuovere un hidden node
+            const shouldRemoveHiddenNode = (treeInfo, livello, maxDepth) => {
+                if (maxDepth <= 3) return false;
+                if (livello == null || treeInfo.parentDepth == null) return false;
+                return livello > 3 && (livello - treeInfo.parentDepth) > 1;
+            };
+
+            // Crea una mappa dei nodi dall'albero per ottenere depth, parentDepth, ecc.
+            const nodeMapFromTree = new Map();
+            attrs.root.descendants().forEach(node => {
+                const nodeId = attrs.nodeId(node.data);
+                nodeMapFromTree.set(nodeId, {
+                    depth: node.depth,
+                    parentDepth: node.parent ? node.parent.depth : null,
+                    parentId: node.parent ? attrs.nodeId(node.parent.data) : null,
+                    hasChildren: node.children ? node.children.length > 0 : false,
+                    childrenCount: node.children ? node.children.length : 0
+                });
+            });
+
+            // Lista di nodi rimossi (hidden e fake)
+            const removedNodes = [];
+
+            // Identifica i fake node da rimuovere
+            const fakeNodesToRemove = new Map();
+            dataToStratify.forEach(d => {
+                const nodeId = attrs.nodeId(d);
+                const isFakeNode = /-\d+$/.test(nodeId) || nodeId.includes('-fake');
+                if (isFakeNode) {
+                    const treeInfo = nodeMapFromTree.get(nodeId) || {};
+                    const livello = d.livello || d.level;
+                    if (shouldRemoveHiddenNode(treeInfo, livello, maxDepth)) {
+                        const realParentId = attrs.parentNodeId(d);
+                        fakeNodesToRemove.set(nodeId, realParentId);
+                        removedNodes.push({
+                            id: nodeId,
+                            parentId: realParentId
+                        });
+                    }
+                }
+            });
+
+            // Aggiungi nodi hidden rimossi
+            attrs.data.forEach(d => {
+                const nodeId = attrs.nodeId(d);
+                if (hiddenNodesMap[nodeId] === true) {
+                    const treeInfo = nodeMapFromTree.get(nodeId) || {};
+                    const livello = d.livello || d.level;
+                    if (shouldRemoveHiddenNode(treeInfo, livello, maxDepth)) {
+                        removedNodes.push({
+                            id: nodeId,
+                            parentId: treeInfo.parentId || d.parentId || d.idPadreGerarchico || null
+                        });
+                    }
+                }
+            });
+
+            // Set per verificare rapidamente se un parent è stato rimosso
+            const removedNodeIds = new Set(removedNodes.map(n => n.id));
+
+            // Aggiorna parentId di tutti i nodi rimanenti in modo da non avere missing
+            dataToStratify = dataToStratify
+                .filter(d => {
+                    const nodeId = attrs.nodeId(d);
+                    const isFakeNode = /-\d+$/.test(nodeId) || nodeId.includes('-fake');
+                    const treeInfo = nodeMapFromTree.get(nodeId) || {};
+                    const livello = d.livello || d.level;
+                    // Rimuove i nodi che devono sparire
+                    return !(isFakeNode && shouldRemoveHiddenNode(treeInfo, livello, maxDepth)) &&
+                        !(hiddenNodesMap[nodeId] === true && shouldRemoveHiddenNode(treeInfo, livello, maxDepth));
+                })
+                .map(d => {
+                    const updated = Object.assign({}, d);
+                    let parentId = attrs.parentNodeId(d) || d.parentId || d.idPadreGerarchico || null;
+
+                    // Se il parent è stato rimosso, risali fino a trovare un genitore valido
+                    while (parentId && removedNodeIds.has(parentId)) {
+                        const replaced = removedNodes.find(n => n.id === parentId);
+                        parentId = replaced ? replaced.parentId : null;
+                    }
+
+                    // Aggiorna correttamente i campi parent
+                    if (updated.parentId !== undefined) updated.parentId = parentId;
+                    else if (updated.parentNodeId !== undefined) updated.parentNodeId = parentId;
+                    else if (updated.idPadreGerarchico !== undefined) updated.idPadreGerarchico = parentId;
+                    else updated.parentId = parentId;
+
+                    return updated;
+                });
+
+            // console.log('[noLevelMode] Nodi rimossi e dataset finale pronto per stratify:', removedNodes, dataToStratify);
+        }
 
         attrs.root = d3
             .stratify()
-            .id((d) => attrs.nodeId(d))
-            .parentId(d => attrs.parentNodeId(d))(attrs.data.filter(d => hiddenNodesMap[d.id] !== true));
+            .id(d => attrs.nodeId(d))
+            .parentId(d => attrs.parentNodeId(d))(dataToStratify);
 
         attrs.root.each((node, i, arr) => {
             let _hierarchyHeight = node._hierarchyHeight || node.height
