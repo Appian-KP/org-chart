@@ -2225,10 +2225,12 @@ export class OrgChart {
 
     clearHighlighting() {
         const attrs = this.getChartState();
-        attrs.allNodes.forEach(d => {
+        // Usa l'albero completo da generateRoot così da includere tutti i nodi (anche quelli non in vista in noLevelMode)
+        const root = attrs.generateRoot(attrs.data);
+        root.descendants().forEach(d => {
             d.data._highlighted = false;
             d.data._upToTheRootHighlighted = false;
-        })
+        });
         this.update(attrs.root);
         return this;
     }
