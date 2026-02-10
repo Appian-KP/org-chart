@@ -72,7 +72,7 @@ export class OrgChart {
             setActiveNodeCentered: true, // Configure if active node should be centered when expanded and collapsed
             layout: "top",// Configure layout direction , possible values are "top", "left", "right", "bottom"
             compact: true, // Configure if compact mode is enabled , when enabled, nodes are shown in compact positions, instead of horizontal spread
-            noLevelMode: false, // Configure if hidden nodes should be ignored in compact mode calculation. If true, ignores presence of hidden nodes when determining vertical/horizontal layout
+            noLevelMode: true, // Configure if hidden nodes should be ignored in compact mode calculation. If true, ignores presence of hidden nodes when determining vertical/horizontal layout
             createZoom: d => d3.zoom(),
             onZoomStart: e => { }, // Callback for zoom & panning start
             onZoom: e => { }, // Callback for zoom & panning 
@@ -1397,6 +1397,20 @@ export class OrgChart {
                     }
                 }
 
+                const parent = d.parent;
+                const hasSiblings = parent.parent && parent.parent.children && parent.parent.children.length > 1;
+                const hasTwoOrMoreChildren = parent.children && parent.children.length >= 2;
+                if (parent.depth >= 4 && hasSiblings && hasTwoOrMoreChildren) {
+                    const parentBottomX = parent.x;
+                    const parentBottomY = parent.y + parent.height;
+                    const drop = 30;
+                    const offsetRight = 163.3;
+                    const branchX = parentBottomX + offsetRight;
+                    const childRightX = d.x + d.width / 2;
+                    const childCenterY = d.y + d.height / 2;
+                    return `M ${parentBottomX} ${parentBottomY} L ${parentBottomX} ${parentBottomY + drop} L ${branchX} ${parentBottomY + drop} L ${branchX} ${childCenterY} L ${childRightX} ${childCenterY}`;
+                }
+
                 return attrs.layoutBindings[attrs.layout].diagonal(n, p, m, { sy: attrs.linkYOffset });
             })
 
@@ -2044,6 +2058,17 @@ export class OrgChart {
                 _totalSubordinates: d.descendants().length - 1
             });
         });
+
+        // Log di tutti i nodi
+        // attrs.allNodes.forEach((node, i) => {
+        //     const id = attrs.nodeId(node.data);
+        //     const name = node.data.nomeUO != null ? node.data.nomeUO : (node.data.name != null ? node.data.name : node.data.id);
+        //     const children = node.children ? node.children.map(c => attrs.nodeId(c.data)) : (node._children ? node._children.map(c => attrs.nodeId(c.data)) : []);
+        //     const livello = node.data.livello;
+        //     const depth = node.depth;
+        //     const parentDepth = node.parent ? node.parent.depth : null;
+        //     console.log(`Nodo ${i + 1}/${attrs.allNodes.length}:`, { id, name, livello, depth, parentDepth, children, childrenCount: children.length });
+        // });
 
         if (attrs.root.children) {
             if (expandNodesFirst) {
